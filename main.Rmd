@@ -1,0 +1,2161 @@
+---
+title: "Fatores que Influenciam o Preco de Diamantes: Um Estudo Estatistico"
+author: "Lucas Matheus Oliveira de Brito"
+date: "`r format(Sys.Date(), '%d/%m/%Y')`"
+output:
+  bookdown::pdf_document2:
+    toc: true
+    number_sections: true
+    latex_engine: xelatex
+    fig_crop: false
+fontsize: 12pt
+geometry: margin=2.5cm
+header-includes:
+  - "\\usepackage{xcolor}"
+  - "\\usepackage{booktabs}"
+  - "\\usepackage{hyperref}"
+  - "\\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blu,citecolor=blue}"
+---
+
+# Introdução
+
+Este estudo tem por objetivo analisar o dataset diamonds do ggplot2, com a finalidade de aplicar métodos estatísticos para obter insights valiosos sobre os fatores que influenciam os preços de diamantes. Para isso será utilizádo técnicas de análise exploratória de dados, inferência estatística,modelos lineares, análise multivariada e Modelagem preditiva.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, 
+  message = FALSE, 
+  warning = FALSE,
+  dev = "png",   # Muda de PDF (vetor) para PNG (imagem)
+  dpi = 300     # Resolução. 150 é bom para tela/trabalho. 300 para impressão final.
+)
+library(car)
+library(ggplot2)
+library(knitr)
+library(dplyr)
+library(mclust)
+library(patchwork)
+library(kableExtra)
+```
+
+# Variáveis do dataset
+
+-   `price`: preço em dólares - Tipo inteiro
+-   `carat`: peso em quilates - tipo: numérico
+-   `cut`: qualidade do corte (Fair, Good, Very Good, Premium, Ideal) - tipo: categórico
+-   `color`: cor do diamante (D até J) - Tipo: Categórico
+-   `clarity`: clareza (IF, VVS1, VVS2, etc.) - Tipo: Categórico
+-   `depth`: Profundidade total em % da largura média. - tipo: numérico
+-   `table`: Largura da face superior em % da largura média.- tipo: numérico
+-   `x`, `y`, `z`: dimensões em mm - tipo: numérico
+
+# Análise Exploratória de Dados
+
+Neste momento responderemos perguntas como: - Como os dados estão representados em relação as variáveis apresentadas - Como identificar e tratar outliers - Há correlação entre as variáveis
+
+## Tratando o dataset
+
+```{r tratagem, message=FALSE, warning=FALSE, include=FALSE}
+df <- diamonds
+
+```
+
+Durante a tratagem dos dados foi observado que se trata de um dataset com 53940 linhas e 10 colunas, onde não há presença de valores nulos e todos os tipos das variáveis estão de acordo com sua destinação.
+
+## Análise Univariada
+
+### Variáveis Quantitativas
+
+#### Peso em Quilates
+
+
+Indica o peso em quilates dos diamantes.
+
+```{r dispersao,fig.align='center',echo=FALSE}
+
+ggplot(df, aes(x = carat, y = price)) +
+  geom_point(color = "blue", alpha = 0.6) +   # pontos do gráfico
+  labs(
+    title = "Preco x Quilate dos Diamantes",
+    x = "Peso em Quilates",
+    y = "Preco (USD)"
+  ) +
+  theme_bw() +                  # fundo branco
+  theme(
+    panel.grid.major = element_blank(),   # remove linhas principais da grade
+    panel.grid.minor = element_blank(),   # remove linhas menores da grade
+    panel.border = element_rect(color = "black")  # borda preta opcional
+  )
+
+```
+
+O gráfico de dispersão sugere um grande aumento no valor dos diamantes acima de 1 quilate comparado a diamantes mais leves, apesar disso ainda é notável que há outras variáveis que influenciam o valor das joias.
+
+```{r descritivas, echo=FALSE}
+resumo <- data.frame(
+  Min = min(df$carat),
+  Q1 = as.numeric(quantile(df$carat, 0.25)),
+  Mediana = median(df$carat),
+  Media = mean(df$carat),
+  Q3 = as.numeric(quantile(df$carat, 0.75)),
+  Max = max(df$carat)
+)
+
+
+kable(resumo, caption = "Resumo estatistico do peso em quilates")
+
+```
+
+De acordo com as medidas descritivas informadas na Tabela \@ref(tab:descritivas), a variável possui uma amplitude considerável, com media sendo superior a mediana, oque mostra que a distribuição possui uma assimetria a direita, além de cerca de 75% dos dados ser inferior ao peso de 1.04 quilates, considerando essa informação junto a amplitude, isso pode dar indícios que essa variável possui valores discrepantes.
+
+```{r freq absoluta, echo=FALSE}
+x <- diamonds$carat
+
+
+# Definir intervalos de 0.2 até 1.2, e o último acima de 1.2
+breaks <- c(seq(0.2, 1.2, by = 0.2), Inf)  # 0.2,0.4,0.6,0.8,1,1.2,Inf
+
+# Labels para os intervalos
+labels <- c("0.2-0.4", "0.4-0.6", "0.6-0.8", "0.8-1", "1-1.2", "Acima de 1.2")
+
+# Criar fator com intervalos
+x_cut <- cut(x, breaks = breaks, labels = labels, right = TRUE, include.lowest = TRUE)
+
+# Frequência absoluta
+freq_abs <- table(x_cut)
+df_freq <- as.data.frame(freq_abs)
+colnames(df_freq) <- c("Intervalo", "Frequencia")
+
+# Frequência relativa (%)
+df_freq$Frequencia_Relativa <- round(100 * df_freq$Frequencia / sum(df_freq$Frequencia), 2)
+
+# Frequência acumulada (%)
+df_freq$Frequencia_Acumulada <- round(cumsum(df_freq$Frequencia_Relativa), 2)
+
+# Mostrar tabela
+kable(df_freq, caption = "Tabela de Frequências (intervalos de 0.2 até 1.2)")
+
+```
+
+A tabela de frequência \@(ref:freq absoluta) mostra que apesar de cerca de 83% dos dados possuem valores entre 0.2 e 1.2 quilates, o que indica que apenas 17% dos dados estão distibuídos em um intervalo de 1.2 até 5.01 quilates, dando mais um indício da presença de calda a direita da distribuição. O limite superior para identificar valores discrepantes é 1,5 vezes o terceiro Quartil, nesta variável o limite superior é aproximadamente 1.2, ou seja, cerca de 17% dos nossos dados são outliers, que tenderão a distorcer os dados em relação a distribuição.
+
+```{r histograma carat, echo=FALSE}
+
+# Histograma
+p1 <- ggplot(df, aes(x = carat)) +
+  geom_histogram(aes(y = ..density..), bins = 30, fill = "steelblue", color = "black") +
+  stat_function(
+    fun = dnorm,
+    args = list(mean = mean(df$carat), sd = sd(df$carat)),
+    color = "red",
+    size = 1
+  ) +
+  labs(
+    x = "Peso em Quilates",
+    y = "Densidade"
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+# Boxplot
+p2 <- ggplot(df, aes(y = carat)) +
+  geom_boxplot(fill = "orange", color = "black") +
+  labs(
+    y = "Peso em Quilates",
+    x = NULL
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+# Combina e adiciona título único
+(p1 | p2) +
+  plot_annotation(
+    title = "Histograma do peso em quilates com Curva Normal e Boxplot"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold")  # centralizado e negrito
+  )
+
+
+
+
+```
+
+O Histograma acima mostra a assimetria positiva que era alvo de suspeita anteriormente, a remoção dos outliers pode consertar essa assimetria, essa remoção será apenas para caráter demonstrativo, pois futuramente haverá a modelagem dos dados e caso essa variável seja informativa o suficiente, será incluida (com os outliers) e com base na análise da regressão, será estudado quais dados serão considerados valores discrepantes.
+
+```{r qq-plot , echo=FALSE}
+
+valores <- df$carat
+
+# Remover outliers
+Q1 <- quantile(valores, 0.25, na.rm = TRUE)
+Q3 <- quantile(valores, 0.75, na.rm = TRUE)
+IQR_val <- Q3 - Q1
+lower_bound <- Q1 - 1.5 * IQR_val
+upper_bound <- Q3 + 1.5 * IQR_val
+valores_sem_outliers <- valores[valores >= lower_bound & valores <= upper_bound]
+
+# Dataframes
+df_com <- data.frame(carat = valores)
+df_sem <- data.frame(carat = valores_sem_outliers)
+
+# QQ-plot com outliers
+p_com <- ggplot(df_com, aes(sample = carat)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red", size = 1) +
+  labs(x = "Quantis Teoricos", y = "Quantis Amostrais") +
+  ggtitle("Com outliers") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        plot.background = element_rect(fill = "white"))
+
+# QQ-plot sem outliers
+p_sem <- ggplot(df_sem, aes(sample = carat)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red", size = 1) +
+  labs(x = "Quantis Teoricos", y = "Quantis Amostrais") +
+  ggtitle("Sem outliers") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        plot.background = element_rect(fill = "white"),
+        panel.grid = element_blank())
+
+# Combinar os dois plots
+(p_com | p_sem) +
+  plot_annotation(
+    title = "QQ-Plot do Peso em Quilates"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+    panel.grid = element_blank()
+  )
+
+```
+
+```{r histogram sem outliers, echo=FALSE}
+y <- df %>%
+  filter(carat <= 1.196)
+ggplot(y, aes(x = carat)) +
+  geom_histogram(aes(y = ..density..), bins = 30, fill = "steelblue", color = "black") +
+  stat_function(
+    fun = dnorm,
+    args = list(mean = mean(y$carat), sd = sd(y$carat)),
+    color = "red",
+    size = 1
+  ) +
+  labs(
+    title = "Histograma do peso em quilates com Curva Normal",
+    x = "Peso em Quilates",
+    y = "Densidade"
+  ) +
+  theme_classic() +  # fundo branco, sem linhas de grade
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),  # centralizado e em negrito
+    axis.title = element_text(face = "bold")  # títulos dos eixos em negrito
+  )
+
+```
+
+Após a remoção dos outliers nota-se que a variável não segue a dist normal, durante o estudo também foi realizado o teste de Shapiro Wilk de normalidade (em uma amostra aleatória de 5000 dados) que rejeitou a hipótese de normalidade, aparentemente a variável apresenta diversos picos ligeiramente simétricos, oque pode indicar que essa variável segue uma distribuição ***multimodal***.
+
+```{r BIC, echo=FALSE}
+modelo <- Mclust(y$carat)
+modelo5G <- Mclust(y$carat,G=5)
+summary(modelo)
+
+# Plotar resultados
+plot(modelo, what = "BIC")             # quantos componentes são melhores
+plot(modelo5G, what = "BIC")  
+```
+
+```{r classific, echo=FALSE}
+plot(modelo5G, what = "classification",xlab = "Peso em quilates",ylab = "Agrupamentos")
+```
+
+Para investigar melhor essa característica, foi ajustado um Modelo de Mistura Gaussiana (Gaussian Mixture Model – GMM) utilizando o pacote mclust. Esse tipo de modelo permite representar os dados como uma combinação de várias distribuições Normais, ao invés de assumir apenas uma. O critério BIC (Bayesian Information Criterion) foi utilizado para determinar o número ótimo de componentes. Os resultados mostraram que o melhor ajuste foi obtido com 9 componentes, indicando que a variável carat é melhor descrita como uma mistura de nove distribuições Normais distintas.
+
+O gráfico de classificação produzido pelo modelo evidenciou claramente essa estrutura: cada observação foi atribuída a um dos 95 grupos identificados, com cores distintas representando os diferentes clusters. Observou-se que:
+
+Os valores mais baixos de carat (até 0.4 quilates) foram agrupados no Cluster 1.
+
+Conforme o peso aumenta (faixa entre 0,4 e 0,8 quilates), surgem novos agrupamentos intermediários (Clusters 2, 3 e 4).
+
+Valores acima de 0,8 até cerca de 1,2 quilates foram classificados no Cluster 5
+
+Essa segmentação mostra que o conjunto de dados não é homogêneo: dentro da faixa considerada (≤ 1,196 quilates), há subpopulações distintas de diamantes em termos de peso.
+
+#### Profundidade total em % da largura média
+
+```{r depth,fig.align='center',echo = FALSE}
+
+# Exemplo usando dataset diamonds
+ggplot(df, aes(x = depth, y = price)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  labs(
+    title = "Preco x Quilate dos Diamantes",
+    x = "Profundidade total em % da largura media",
+    y = "Preco (USD)"
+  ) +
+  scale_x_continuous(breaks = seq(0, max(df$depth), by = 5)) +  # valores do x de 5 em 5
+  theme_bw() +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(color = "black")
+  )
+
+
+```
+
+O gráfico de dispersão apresentado mostra que a grande maioria dos diamantes possuem a profundidade total entre cerca de 55 e 65% da largura média, também nota-se que há uma grande amplitude de valor entre os diamantes dessa faixa de profundidade, dando a entender que ela não possui uma correlação clara com o valor dos diamantes
+
+```{r depth resumo, echo=FALSE}
+resumo <- data.frame(
+  Min = min(df$depth),
+  Q1 = as.numeric(quantile(df$depth, 0.25)),
+  Mediana = median(df$depth),
+  Media = mean(df$depth),
+  Q3 = as.numeric(quantile(df$depth, 0.75)),
+  Max = max(df$depth)
+)
+
+
+kable(resumo, caption = "Resumo estatistico da variavel Profundidade total em % da largura media ")
+```
+
+De acordo com as medidas de posição, grande parte do dataset se concentra entre 61 e 62.5%, mostrando que provavelmente esse seja o percentual ideal para confecção das joias.
+
+```{r freq depth, echo=FALSE}
+x <- diamonds$depth
+
+
+# Definir intervalos de 0.2 até 1.2, e o último acima de 1.2
+breaks <- c(seq(35, 85, by = 10))  # 0.2,0.4,0.6,0.8,1,1.2,Inf
+breaks
+# Labels para os intervalos
+labels <- c("35 - 45%", "45-55%", "55-65%", "65%-75", "75-80%")
+
+# Criar fator com intervalos
+x_cut <- cut(x, breaks = breaks, labels = labels, right = TRUE, include.lowest = TRUE)
+
+# Frequência absoluta
+freq_abs <- table(x_cut)
+df_freq <- as.data.frame(freq_abs)
+colnames(df_freq) <- c("Intervalo", "Frequencia")
+
+# Frequência relativa (%)
+df_freq$Frequencia_Relativa <- round(100 * df_freq$Frequencia / sum(df_freq$Frequencia), 2)
+
+# Frequência acumulada (%)
+df_freq$Frequencia_Acumulada <- round(cumsum(df_freq$Frequencia_Relativa), 2)
+
+# Mostrar tabela
+kable(df_freq, caption = "Tabela de Frequências")
+
+
+```
+
+Como esperado a grande maioria dos dados se concentra entre 55 e 65%, vale ressaltar que como visto no gráfico de dispersão, valores acima ou abaixo dessa faixa moda não significa o aumento ou redução do valor do diamante.
+
+```{r hist box plot 12 , echo=FALSE}
+
+p1 <- ggplot(df, aes(x = depth)) +
+  geom_histogram(aes(y = ..density..), bins = 30, fill = "steelblue", color = "black") +
+  stat_function(
+    fun = dnorm,
+    args = list(mean = mean(df$depth), sd = sd(df$depth)),
+    color = "red",
+    size = 1
+  ) +
+  labs(
+    x = "Profundidade total em % da largura media",
+    y = "Densidade"
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+# Boxplot
+p2 <- ggplot(df, aes(y = depth)) +
+  geom_boxplot(fill = "orange", color = "black") +
+  labs(
+    y = "Profundidade total em % da largura media",
+    x = NULL
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+# Combina e adiciona título único
+(p1 | p2) +
+  plot_annotation(
+    title = "Histograma da Profundidade total em % da largura media com Curva Normal e Boxplot"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold",size = 10)  # centralizado e negrito
+  )
+```
+
+Como visto pelos gráficos apresentados avariável aparenta seguir uma distribuição normal, enquanto o boxplot mostra que boa parte dos dados se concentram próximos a mediana, com outliers nos limites inferiores e superiores.
+
+```{r qq plot com - sem outliers, echo=FALSE}
+
+
+valores <- df$depth
+
+# Remover outliers
+Q1 <- quantile(valores, 0.25, na.rm = TRUE)
+Q3 <- quantile(valores, 0.75, na.rm = TRUE)
+IQR_val <- Q3 - Q1
+lower_bound <- Q1 - 1.5 * IQR_val
+upper_bound <- Q3 + 1.5 * IQR_val
+valores_sem_outliers <- valores[valores >= lower_bound & valores <= upper_bound]
+
+# Dataframes
+df_com <- data.frame(depth = valores)
+df_sem <- data.frame(depth = valores_sem_outliers)
+
+# QQ-plot com outliers
+p_com <- ggplot(df_com, aes(sample = depth)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red", size = 1) +
+  labs(x = "Quantis Teoricos", y = "Quantis Amostrais") +
+  ggtitle("Com outliers") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        plot.background = element_rect(fill = "white"))
+
+# QQ-plot sem outliers
+p_sem <- ggplot(df_sem, aes(sample = depth)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red", size = 1) +
+  labs(x = "Quantis Teoricos", y = "Quantis Amostrais") +
+  ggtitle("Sem outliers") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        plot.background = element_rect(fill = "white"),
+        panel.grid = element_blank())
+
+# Combinar os dois plots
+(p_com | p_sem) +
+  plot_annotation(
+    title = "QQ-Plot da Profundidade total com e sem outliers"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+    panel.grid = element_blank()
+  )
+
+```
+
+Para caráter informativo acima contém as linhas normais da variável com/sem outliers, nota-se que a variável com valores discrepantes segue uma normal entretanto nas extremidades tende a fugir da regra, fato que não ocorre na mesma intensidade após a remoção dos outliers
+
+#### Largura da face superior em % da largura média
+
+```{r table dispersao, echo=FALSE}
+
+ #Exemplo usando dataset diamonds
+ggplot(df, aes(x = table, y = price)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  labs(
+    title = "Preco x Quilate dos Diamantes",
+    x = "Profundidade total em % da largura media",
+    y = "Preco (USD)"
+  ) +
+  scale_x_continuous(breaks = seq(0, max(df$table), by = 5)) +  # valores do x de 5 em 5
+  theme_bw() +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(color = "black")
+  )
+
+
+
+```
+
+```{r resumo table, echo=FALSE}
+resumo <- data.frame(
+  Min = min(df$table),
+  Q1 = as.numeric(quantile(df$table, 0.25)),
+  Mediana = median(df$table),
+  Media = mean(df$table),
+  Q3 = as.numeric(quantile(df$table, 0.75)),
+  Max = max(df$table)
+)
+
+
+kable(resumo, caption = "Resumo estatistico da variavel Profundidade total em % da largura media ")
+
+
+
+```
+
+```{r frequencias table, echo=FALSE}
+x <- diamonds$table
+
+
+# Definir intervalos de 0.2 até 1.2, e o último acima de 1.2
+breaks <- c(seq(35, 85, by = 10))  # 0.2,0.4,0.6,0.8,1,1.2,Inf
+breaks
+# Labels para os intervalos
+labels <- c("35 - 45%", "45-55%", "55-65%", "65%-75", "75-80%")
+
+# Criar fator com intervalos
+x_cut <- cut(x, breaks = breaks, labels = labels, right = TRUE, include.lowest = TRUE)
+
+# Frequência absoluta
+freq_abs <- table(x_cut)
+df_freq <- as.data.frame(freq_abs)
+colnames(df_freq) <- c("Intervalo", "Frequencia")
+
+# Frequência relativa (%)
+df_freq$Frequencia_Relativa <- round(100 * df_freq$Frequencia / sum(df_freq$Frequencia), 2)
+
+# Frequência acumulada (%)
+df_freq$Frequencia_Acumulada <- round(cumsum(df_freq$Frequencia_Relativa), 2)
+
+# Mostrar tabela
+kable(df_freq, caption = "Tabela de Frequências")
+
+
+
+```
+
+```{r plot table, echo=FALSE}
+
+
+p1 <- ggplot(df, aes(x = table)) +
+  geom_histogram(aes(y = ..density..), bins = 30, fill = "steelblue", color = "black") +
+  stat_function(
+    fun = dnorm,
+    args = list(mean = mean(df$table), sd = sd(df$table)),
+    color = "red",
+    size = 1
+  ) +
+  labs(
+    x = "Profundidade total em % da largura media",
+    y = "Densidade"
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+# Boxplot
+p2 <- ggplot(df, aes(y = table)) +
+  geom_boxplot(fill = "orange", color = "black") +
+  labs(
+    y = "Profundidade total em % da largura media",
+    x = NULL
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+# Combina e adiciona título único
+(p1 | p2) +
+  plot_annotation(
+    title = "Histograma da Profundidade total em % da largura media com Curva Normal e Boxplot"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold",size = 10)  # centralizado e negrito
+  )
+
+
+```
+
+```{r qqplot table, echo=FALSE}
+
+valores <- df$table
+
+# Remover outliers
+Q1 <- quantile(valores, 0.25, na.rm = TRUE)
+Q3 <- quantile(valores, 0.75, na.rm = TRUE)
+IQR_val <- Q3 - Q1
+lower_bound <- Q1 - 1.5 * IQR_val
+upper_bound <- Q3 + 1.5 * IQR_val
+valores_sem_outliers <- valores[valores >= lower_bound & valores <= upper_bound]
+
+# Dataframes
+df_com <- data.frame(table = valores)
+df_sem <- data.frame(table = valores_sem_outliers)
+
+# QQ-plot com outliers
+p_com <- ggplot(df_com, aes(sample = table)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red", size = 1) +
+  labs(x = "Quantis Teoricos", y = "Quantis Amostrais") +
+  ggtitle("Com outliers") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        plot.background = element_rect(fill = "white"))
+
+# QQ-plot sem outliers
+p_sem <- ggplot(df_sem, aes(sample = table)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red", size = 1) +
+  labs(x = "Quantis Teoricos", y = "Quantis Amostrais") +
+  ggtitle("Sem outliers") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        plot.background = element_rect(fill = "white"),
+        panel.grid = element_blank())
+
+# Combinar os dois plots
+(p_com | p_sem) +
+  plot_annotation(
+    title = "QQ-Plot da Profundidade total com e sem outliers"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+    panel.grid = element_blank()
+  )
+
+
+
+```
+
+#### Variáveis x,y,z
+
+As três variáveis são medidas a respeito dos diamantes, após a análise dos gráficos de dispersão isolados, iremos ver se a melhor forma de estudar essas variáveis é de forma isolada ou de formas manipuladas (estudando o volume e razões entre as medidas)
+
+```{r teste}
+
+p1 <- ggplot(df, aes(x = x, y = price)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  labs(
+    title = NULL,
+    x = "Comprimento",
+    y = "Preco (USD)"
+  ) +
+  scale_x_continuous(breaks = seq(0, max(df$x), by = 5)) +  # valores do x de 5 em 5
+  theme_bw() +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(color = "black")
+  )
+p2 <- ggplot(df, aes(x = y, y = price)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  labs(
+    title = NULL,
+    x = "Largura",
+    y = NULL
+  ) +
+  scale_x_continuous(breaks = seq(0, max(df$y), by = 5)) +  # valores do x de 5 em 5
+  theme_bw() +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(color = "black")
+  )
+p3 <- ggplot(df, aes(x = z, y = price)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  labs(
+    title = NULL,
+    x = "Profundidade ",
+    y = NULL
+  ) +
+  scale_x_continuous(breaks = seq(0, max(df$z), by = 5)) +  # valores do x de 5 em 5
+  theme_bw() +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(color = "black")
+  )
+(p1 | p2 | p3) +
+  plot_annotation(
+    title = "QQ-Plot da Profundidade total com e sem outliers"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+    panel.grid = element_blank()
+  )
+```
+
+todas as 3 medidas possuem bastante concentração
+
+```{r corr, echo=FALSE}
+diamonds2 <- diamonds %>%
+  filter(x > 0, y > 0, z > 0)
+
+# Selecionar apenas x, y e z
+dados_xyz <- diamonds2 %>%
+  select(x, y, z)
+
+# Calcular matriz de correlação
+cor_xyz <- cor(dados_xyz, use = "complete.obs")
+
+# Transformar em tabela para mostrar no relatório
+cor_xyz_df <- as.data.frame(cor_xyz)
+cor_xyz_df$Variável <- rownames(cor_xyz_df)
+cor_xyz_df <- cor_xyz_df %>%
+  select(Variável, everything())
+
+# Exibir tabela formatada
+kable(cor_xyz_df, caption = "Correlação entre as dimensões x, y e z")
+
+```
+
+todas as 3 medidas possuem bastante valores concentrados, além de estarem estremamente correlacionadas entre si, agora veremos se essas variaveis se correlacionam com o preço das joias de forma isolada ou manipulada
+
+```{r t2, echo=FALSE}
+diamonds2 <- diamonds %>%
+  filter(x > 0, y > 0, z > 0) %>%
+  mutate(
+    volume = x * y * z,
+    razao_x_y = x / y,                        # comprimento / largura
+    razao_z_y = z / y,                        # profundidade / largura
+    razao_z_x = z / x,                        # profundidade / comprimento
+    razao_area_volume = (x * y) / volume      # área da base / volume
+  )
+
+# 2. Selecionar colunas de interesse
+dados_corr <- diamonds2 %>%
+  select(price, volume, razao_x_y, razao_z_y, razao_z_x, razao_area_volume)
+
+# 3. Calcular correlações
+correlacoes <- cor(dados_corr, use = "complete.obs")
+
+# 4. Transformar em data.frame com nomes mais apresentáveis
+tabela_corr <- data.frame(
+  Variável = c("Volume",
+               "Razão Comprimento/Largura (x/y)",
+               "Razão Profundidade/Largura (z/y)",
+               "Razão Profundidade/Comprimento (z/x)",
+               "Razão Área da Base/Volume ((x*y)/vol)"),
+ 
+  Correlacao_com_preco = round(correlacoes["price", -1], 3) # remove o 1º (price)
+)
+
+# 5. Tabela formatada
+kable(tabela_corr,
+      caption = "Correlação entre variáveis geométricas e o preço dos diamantes")
+
+```
+
+Os resultados indicam que, embora o estudo tenha começado pelas medidas x, y e z individualmente, o Volume se mostrou um preditor mais consistente do preço, por condensar a informação das três dimensões em uma variável única.
+
+Além disso, a razão Área da Base / Volume revelou-se essencial para capturar diferenças de formato: dois diamantes com volumes semelhantes podem ter preços muito distintos dependendo do corte.
+
+Portanto, a análise das dimensões x, y, z é mais produtiva quando feita de forma derivada — através do Volume e da razão Área da Base / Volume — em vez de estudá-las isoladamente.
+
+```{r disp volume, echo=FALSE}
+df <- df%>%
+  filter(x > 0, y > 0, z > 0)%>%
+  mutate(volume = x * y *z,
+         razao_area_volume = (x * y) / volume
+         )
+
+q99 <- quantile(df$volume, 0.99)
+df1 <- df %>% filter(volume <= q99)
+p1 <- ggplot(df1, aes(x = volume , y = price)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  labs(
+    title = NULL,
+    x = "volume em mm",
+    y = "Preco (USD)"
+  ) +
+  scale_x_continuous(breaks = seq(0, max(df$volume), by =50 )) +  # valores do x de 5 em 5
+  theme_bw() +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(color = "black")
+  )
+p2 <- ggplot(df1, aes(x = razao_area_volume, y = price)) +
+  geom_point(color = "blue", alpha = 0.6) +
+  labs(
+    title = NULL,
+    x = "Largura",
+    y = NULL
+  ) +
+  scale_x_continuous(breaks = seq(0, max(df$razao_area_volume), by = 0.1)) +  # valores do x de 5 em 5
+  theme_bw() +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(color = "black")
+  )
+
+(p1 | p2 ) +
+  plot_annotation(
+    title = "QQ-Plot da Profundidade total com e sem outliers"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+    panel.grid = element_blank()
+  )
+```
+
+Ao analisar o gráfico de dispersão da volumetria dos diamantes é notável a semelhança o gráfico de dispersão da variável Quilates. A volumetria aumenta exponencialmente sua precificação a partir de um volume de 150 mm, enquanto joias com proporções rasas possuem menor valor em comparação a que possuem proporção base/volume entre 0.1 e cerca de 0.35.
+
+```{r resumos, echo=FALSE}
+resumoA <- data.frame(
+  Min = min(df$volume),
+  Q1 = as.numeric(quantile(df$volume, 0.25)),
+  Mediana = median(df$volume),
+  Media = mean(df$volume),
+  Q3 = as.numeric(quantile(df$volume, 0.75)),
+  Max = max(df$volume)
+)
+
+
+
+resumoB <- data.frame(
+  Min = min(df$razao_area_volume),
+  Q1 = as.numeric(quantile(df$razao_area_volume, 0.25)),
+  Mediana = median(df$razao_area_volume),
+  Media = mean(df$razao_area_volume),
+  Q3 = as.numeric(quantile(df$razao_area_volume, 0.75)),
+  Max = max(df$razao_area_volume)
+)
+
+
+kable(resumoA, caption = "Resumo estatistico do volume das joias ")
+kable(resumoB, caption = "Resumo estatistico da proporção base/volume dos diamantes ")
+```
+
+```{r freq volume, echo=FALSE}
+x <- df$volume
+
+
+# Definir intervalos de 0.2 até 1.2, e o último acima de 1.2
+breaks <- c(seq(0, 200, by = 50),Inf)  # 0.2,0.4,0.6,0.8,1,1.2,Inf
+
+# Labels para os intervalos
+labels <- c("0 - 50", "50-100%", "100-150", "150-200","Acima de 200")
+
+# Criar fator com intervalos
+x_cut <- cut(x, breaks = breaks, labels = labels, right = TRUE, include.lowest = TRUE)
+
+# Criar fator com intervalos
+
+
+# Frequência absoluta
+freq_abs <- table(x_cut)
+df_freq <- as.data.frame(freq_abs)
+colnames(df_freq) <- c("Intervalo", "Frequencia")
+
+# Frequência relativa (%)
+df_freq$Frequencia_Relativa <- round(100 * df_freq$Frequencia / sum(df_freq$Frequencia), 2)
+
+# Frequência acumulada (%)
+df_freq$Frequencia_Acumulada <- round(cumsum(df_freq$Frequencia_Relativa), 2)
+
+# Mostrar tabela
+kable(df_freq, caption = "Tabela de Frequências - Volume")
+x <- df$razao_area_volume
+
+
+# Definir intervalos de 0.2 até 1.2, e o último acima de 1.2
+breaks <- c(seq(0, 0.5, by = 0.1),Inf)  # 0.2,0.4,0.6,0.8,1,1.2,Inf
+
+# Labels para os intervalos
+labels <- c("até 0.1", "0.1 - 0.2", "0.2 - 0.3", "0.3 - 0.4", "0.4 - 0.5","Acima de 0.5")
+
+# Criar fator com intervalos
+x_cut <- cut(x, breaks = breaks, labels = labels, right = TRUE, include.lowest = TRUE)
+
+# Criar fator com intervalos
+x_cut <- cut(x, breaks = breaks, labels = labels, right = TRUE, include.lowest = TRUE)
+
+# Frequência absoluta
+freq_abs <- table(x_cut)
+df_freq <- as.data.frame(freq_abs)
+colnames(df_freq) <- c("Intervalo", "Frequencia")
+
+# Frequência relativa (%)
+df_freq$Frequencia_Relativa <- round(100 * df_freq$Frequencia / sum(df_freq$Frequencia), 2)
+
+# Frequência acumulada (%)
+df_freq$Frequencia_Acumulada <- round(cumsum(df_freq$Frequencia_Relativa), 2)
+
+# Mostrar tabela
+kable(df_freq, caption = "Tabela de Frequências - Proporção base/volume")
+
+```
+
+```{r normal plot, echo=FALSE}
+q99 <- quantile(df$volume, 0.99)
+df1 <- df %>% filter(volume <= q99)
+p1 <- ggplot(df1, aes(x = volume)) +
+  geom_histogram(aes(y = ..density..), bins = 30, fill = "steelblue", color = "black") +
+  stat_function(
+    fun = dnorm,
+    args = list(mean = mean(df1$volume), sd = sd(df1$volume)),
+    color = "red",
+    size = 1
+  ) +
+  labs(
+    x = "Volume em mm3",
+    y = "Densidade"
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+# Boxplot
+p2 <- ggplot(df, aes(y = volume)) +
+  geom_boxplot(fill = "orange", color = "black") +
+  labs(
+    y = "Profundidade total em % da largura media",
+    x = NULL
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+# Combina e adiciona título único
+(p1 | p2) +
+  plot_annotation(
+    title = "Histograma do Volume com Curva Normal e Boxplot"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold",size = 10)  # centralizado e negrito
+  )
+
+```
+
+```{r mais plot, echo=FALSE}
+q99 <- quantile(df$razao_area_volume, 0.99)
+q01 <- quantile(df$razao_area_volume, 0.01)
+df1 <- df %>% filter(razao_area_volume <= q99,razao_area_volume >= q01)
+p1 <- ggplot(df1, aes(x = razao_area_volume)) +
+  geom_histogram(aes(y = ..density..), bins = 30, fill = "steelblue", color = "black") +
+  stat_function(
+    fun = dnorm,
+    args = list(mean = mean(df1$razao_area_volume), sd = sd(df$razao_area_volume)),
+    color = "red",
+    size = 1
+  ) +
+  labs(
+    x = "Proporção Base/Volume em mm",
+    y = "Densidade"
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+# Boxplot
+p2 <- ggplot(df, aes(y = razao_area_volume)) +
+  geom_boxplot(fill = "orange", color = "black") +
+  labs(
+    y = "Proporção Base/Volume em mm",
+    x = NULL
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+# Combina e adiciona título único
+(p1 | p2) +
+  plot_annotation(
+    title = "Histograma da Proporção Base/Volume em mm com Curva Normal e Boxplot"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold",size = 10)  # centralizado e negrito
+  )
+
+```
+
+```{r qqnorm volumes, echo=FALSE}
+
+valores <- df$volume
+
+# Remover outliers
+Q1 <- quantile(valores, 0.25, na.rm = TRUE)
+Q3 <- quantile(valores, 0.75, na.rm = TRUE)
+IQR_val <- Q3 - Q1
+lower_bound <- Q1 - 1.5 * IQR_val
+upper_bound <- Q3 + 1.5 * IQR_val
+valores_sem_outliers <- valores[valores >= lower_bound & valores <= upper_bound]
+
+# Dataframes
+df_com <- data.frame(volume = valores)
+df_sem <- data.frame(volume = valores_sem_outliers)
+
+# QQ-plot com outliers
+p_com <- ggplot(df_com, aes(sample = volume)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red", size = 1) +
+  labs(x = "Quantis Teoricos", y = "Quantis Amostrais") +
+  ggtitle("Com outliers") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        plot.background = element_rect(fill = "white"))
+
+# QQ-plot sem outliers
+p_sem <- ggplot(df_sem, aes(sample = volume)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red", size = 1) +
+  labs(x = "Quantis Teoricos", y = "Quantis Amostrais") +
+  ggtitle("Sem outliers") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        plot.background = element_rect(fill = "white"),
+        panel.grid = element_blank())
+
+# Combinar os dois plots
+(p_com | p_sem) +
+  plot_annotation(
+    title = "QQ-Plot do Volume"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+    panel.grid = element_blank()
+  )
+
+```
+
+```{r qqnorm prop, echo=FALSE}
+
+valores <- df$razao_area_volume
+
+# Remover outliers
+Q1 <- quantile(valores, 0.25, na.rm = TRUE)
+Q3 <- quantile(valores, 0.75, na.rm = TRUE)
+IQR_val <- Q3 - Q1
+lower_bound <- Q1 - 1.5 * IQR_val
+upper_bound <- Q3 + 1.5 * IQR_val
+valores_sem_outliers <- valores[valores >= lower_bound & valores <= upper_bound]
+
+# Dataframes
+df_com <- data.frame(razao_area_volume = valores)
+df_sem <- data.frame(razao_area_volume = valores_sem_outliers)
+
+# QQ-plot com outliers
+p_com <- ggplot(df_com, aes(sample = razao_area_volume)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red", size = 1) +
+  labs(x = "Quantis Teoricos", y = "Quantis Amostrais") +
+  ggtitle("Com outliers") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        plot.background = element_rect(fill = "white"))
+
+# QQ-plot sem outliers
+p_sem <- ggplot(df_sem, aes(sample = razao_area_volume)) +
+  stat_qq(color = "blue") +
+  stat_qq_line(color = "red", size = 1) +
+  labs(x = "Quantis Teoricos", y = "Quantis Amostrais") +
+  ggtitle("Sem outliers") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+        plot.background = element_rect(fill = "white"),
+        panel.grid = element_blank())
+
+# Combinar os dois plots
+(p_com | p_sem) +
+  plot_annotation(
+    title = "QQ-Plot do Proporção Base/volume"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+    panel.grid = element_blank()
+  )
+
+```
+
+```{r hist sem out , echo=FALSE}
+valores <- df$volume
+Q1 <- quantile(valores, 0.25, na.rm = TRUE)
+Q3 <- quantile(valores, 0.75, na.rm = TRUE)
+IQR_val <- Q3 - Q1
+lower_bound <- Q1 - 1.5 * IQR_val
+upper_bound <- Q3 + 1.5 * IQR_val
+valores_sem_outliers <- valores[valores >= lower_bound & valores <= upper_bound]
+
+# Dataframes
+
+df_sem <- data.frame(volume = valores_sem_outliers)
+p1 <- ggplot(df_sem , aes(x = volume)) +
+  geom_histogram(aes(y = ..density..), bins = 30, fill = "steelblue", color = "black") +
+  stat_function(
+    fun = dnorm,
+    args = list(mean = mean(df_sem$volume), sd = sd(df_sem$volume)),
+    color = "red",
+    size = 1
+  ) +
+  labs(
+    tittle="Proporção Volume em mm3",
+    x = "Proporção Volume em mm3",
+    y = "Densidade"
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+valoress <- df$razao_area_volume
+Q1 <- quantile(valoress, 0.25, na.rm = TRUE)
+Q3 <- quantile(valoress, 0.75, na.rm = TRUE)
+IQR_val <- Q3 - Q1
+lower_bound <- Q1 - 1.5 * IQR_val
+upper_bound <- Q3 + 1.5 * IQR_val
+valores_sem_outliers <- valoress[valoress >= lower_bound & valoress <= upper_bound]
+
+# Dataframes
+
+df_sem1 <- data.frame(razao_area_volume = valores_sem_outliers)
+
+p2 <- ggplot(df_sem1, aes(x = razao_area_volume)) +
+  geom_histogram(aes(y = ..density..), bins = 30, fill = "steelblue", color = "black") +
+  stat_function(
+    fun = dnorm,
+    args = list(mean = mean(df_sem1$razao_area_volume), sd = sd(df_sem1$razao_area_volume)),
+    color = "red",
+    size = 1
+  ) +
+  labs(
+    title ="Proporção Base/Volume em mm",
+    x = "Proporção Base/Volume em mm",
+    y = "Densidade"
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+(p1 | p2) +
+  plot_annotation(
+    title = "histograma do volume e proporção área/volume"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 10),
+    panel.grid = element_blank()
+  )
+```
+
+```{r BIC2, echo=FALSE}
+#voltar aqui, o volume tirando os primeiros 10% fica muito bem agrupado
+q99 <- quantile(df$volume, 0.99)
+q01 <- quantile(df$volume, 0.1)
+df1 <- df %>% filter(volume <= q99,volume >= q01)
+modelo <- Mclust(df1$volume,G=5)
+
+modelo1 <- Mclust(df$razao_area_volume,G=4)
+
+
+# Plotar resultados
+plot(modelo, what = "BIC")
+plot(modelo1, what = "BIC")
+plot(modelo, what = "classification")
+plot(modelo1, what = "classification")
+
+
+```
+
+### Variáveis Qualitativas
+
+#### Variável corte
+
+a variável cut possui 5 categorias ordenadas: fair(Regular), good(bom), very good(muito bom),premium(excelente), ideal(ideal)
+
+```{r cut, echo = FALSE}
+freq_abs <- table(df$cut)
+
+# Criar data frame
+df_freq <- as.data.frame(freq_abs)
+colnames(df_freq) <- c("Corte", "Frequencia")
+
+# Frequência relativa (%)
+df_freq$Frequencia_Relativa <- round(100 * df_freq$Frequencia / sum(df_freq$Frequencia), 2)
+
+# Frequência acumulada (%)
+df_freq$Frequencia_Acumulada <- round(cumsum(df_freq$Frequencia_Relativa), 2)
+
+# Mostrar tabela
+kable(df_freq, caption = "Tabela de Frequências da variável Cut")
+
+```
+
+Com base na tabela acima nota-se que cerca de 85% das joias possuem o corte entre muito bom e excelente.
+
+```{r geom_bar, echo=FALSE}
+
+ggplot(df, aes(x = cut)) +
+  geom_bar(fill = "steelblue", color = "black") +
+  labs(
+    x = "Qualidade do Corte",
+    y = "Frequência"
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+```
+
+```{r boxplot cut, echo=FALSE}
+
+ggplot(df, aes(x = cut, y = price)) +
+  geom_boxplot(fill = "steelblue", color = "black") +
+  labs(x = "Qualidade do Corte", y = "Peso em Quilates") +
+  theme_classic()
+
+
+
+```
+
+Como visto no boxplot, todas as categorias possuem valores discrepantes, surpreendentemente a categoria "Fair" possui uma mediana superior a o corte "Ideal".
+
+```{r anova, echo=FALSE}
+
+anova_result <- aov(price ~ cut, data = df)
+resumo <- summary(anova_result)[[1]]  # pega a tabela de ANOVA
+resumo_df <- as.data.frame(resumo)    # transforma em data.frame
+kable(resumo_df, caption = "Resultado da análise de variância entre os tipos de corte")
+
+
+```
+
+O teste de análise de variância (ANOVA) foi aplicado para verificar se a média de preço dos diamantes varia de forma significativa entre as categorias de corte. O P-valor de 0 (arrendondado para 0 por ser um valor muito pequeno) é inferior aos 5% de significância, logo rejeitamos H0 que possui como hipótese a indiferença significativa das médias e adotamos H1 que diz que há diferença significativa entre as categorias de corte.
+
+```{r tuckey, echo=FALSE}
+anova_result <- aov(price ~ cut, data = df)
+tukey <- TukeyHSD(anova_result)
+
+tukey_df <- as.data.frame(tukey$cut)
+tukey_df$comparison <- rownames(tukey_df)
+
+ggplot(tukey_df, aes(x = comparison, y = diff)) +
+  geom_point() +
+  geom_errorbar(aes(ymin = lwr, ymax = upr), width = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(title = "Tukey HSD - Comparações múltiplas",
+       x = "Comparação",
+       y = "Diferença de médias") +
+  theme_minimal()
+
+
+```
+
+O Tukey HSD (Honestly Significant Difference) é um teste pós-ANOVA que permite identificar quais pares de grupos possuem médias significativamente diferentes, utilizado quando a análise de variância afirma diferença significativa entre as médias. Abaixo temos tópicos explicando o gráfico:
+
+-   Good – Fair → Diferença negativa, mas o intervalo de confiança inclui zero? Se incluir → não significativa; se não → Good é significativamente mais barato/caro que Fair.
+
+-   Ideal – Fair → Intervalo totalmente negativo → Ideal é mais barato que Fair.
+
+-   Ideal – Good → Intervalo negativo → Ideal mais barato que Good.
+
+-   Ideal – Premium → Intervalo negativo → Ideal mais barato que Premium.
+
+-   Ideal – Very Good → Intervalo negativo → Ideal mais barato que Very Good.
+
+-   Premium – Fair → Intervalo positivo → Premium mais caro que Fair.
+
+-   Premium – Good → Intervalo positivo → Premium mais caro que Good.
+
+-   Premium – Very Good → Intervalo positivo → Premium mais caro que Very Good.
+
+-   Very Good – Fair → Intervalo negativo → Very Good mais barato que Fair.
+
+-   Very Good – Good → Intervalo positivo/negativo dependendo do gráfico → interpretar conforme o IC
+
+```{r medias256, echo=FALSE}
+df <- diamonds
+resumo <- df %>%
+  group_by(cut) %>%
+  summarise(
+    media = mean(price, na.rm = TRUE),
+    minimo = min(price, na.rm = TRUE),
+    maximo = max(price, na.rm = TRUE)
+  )
+
+# Criando o gráfico
+g1 <- ggplot(resumo, aes(x = cut, y = media)) +
+  geom_point(color = "black", size = 3) +               # ponto da média
+  geom_errorbar(aes(ymin = minimo, ymax = maximo),    # barra do mínimo ao máximo
+                width = 0.2, color = "red") +
+  labs(
+    title = "Com outliers",
+    x = "Corte",
+    y = NULL
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 5),
+        plot.background = element_rect(fill = "white"),
+        panel.grid = element_blank(),
+        axis.text.y = element_blank(),    # remove os números
+    axis.ticks.y = element_blank())
+
+df_sem_outliers <- df %>%
+  group_by(cut) %>%                      # agrupa por categoria
+  filter(price >= quantile(price, 0.25) - 1.5*IQR(price) & 
+         price <= quantile(price, 0.75) + 1.5*IQR(price)) %>%  # remove outliers
+  ungroup() 
+
+
+resumo <- df_sem_outliers %>%
+  group_by(cut) %>%
+  summarise(
+    media = mean(price, na.rm = TRUE),
+    minimo = min(price, na.rm = TRUE),
+    maximo = max(price, na.rm = TRUE)
+  )
+
+# Criando o gráfico
+g2 <- ggplot(resumo, aes(x = cut, y = media)) +
+  geom_point(color = "black", size = 3) +               
+  geom_errorbar(aes(ymin = minimo, ymax = maximo),    # barra do mínimo ao máximo
+                width = 0.2, color = "red") +
+  labs(
+    title = "Sem outliers",
+    x = "Corte",
+    y = NULL
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 5),
+        plot.background = element_rect(fill = "white"),
+        panel.grid = element_blank(),
+        axis.text.y = element_blank(),    # remove os números
+    axis.ticks.y = element_blank())
+
+
+
+
+(g1| g2) +
+  plot_annotation(
+    title = "Média,Mínimo e Máximo do preço por cortes com e sem outliers"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 5),
+    panel.grid = element_blank()
+  )
+
+
+```
+
+Para caráter informarivo também foi realizado a remoção dos outliers para verificar se aparentemente há diferença significativa em relação as médias com outiliers, diferença essa que foi visualmente inexistente. como visto no teste de Tukey, há diferença entre as médias das categorias, entretanto essa diferença não foi feita de maneira ordenada, com isso as melhores categorias são "Fair" e "Premium" onde "Premium" possui a maior media significativa de venda dentro as categorias seguida pelo "Fair", logo o indicado é investir em uma dessas categorias.
+
+#### Variável Cor
+
+A variável color representa o grau de cor do diamante segundo a escala do GIA (Gemological Institute of America). Essa escala mede o quanto o diamante é incolor — quanto mais próximo do D, maior o valor e a raridade.
+
+Ela possui 7 categorias ordenadas:
+
+-   D (Incolor – melhor classificação)
+
+Totalmente incolor, extremamente raro e de maior valor.
+
+-   E (Incolor quase perfeito)
+
+Incolor, diferenças mínimas em relação ao D, perceptíveis apenas por especialistas.
+
+-   F (Incolor de alta qualidade)
+
+Considerado incolor, com leves tons perceptíveis apenas em condições controladas.
+
+-   G (Quase incolor)
+
+Leve tonalidade perceptível, ainda de excelente qualidade comercial.
+
+-   H (Quase incolor com leve tonalidade amarelada)
+
+Pequena coloração detectável, mas boa relação custo-benefício.
+
+-   I (Cor levemente visível)
+
+Coloração amarelada mais evidente, mas ainda aceito no mercado.
+
+-   J (Cor perceptível – qualidade mais baixa da base)
+
+Amarelado ou acastanhado visível a olho nu, valor de mercado mais baixo.
+
+```{r outliers color, echo=FALSE}
+freq_abs <- table(df$color)
+
+# Criar data frame
+df_freq <- as.data.frame(freq_abs)
+colnames(df_freq) <- c("Corte", "Frequencia")
+
+# Frequência relativa (%)
+df_freq$Frequencia_Relativa <- round(100 * df_freq$Frequencia / sum(df_freq$Frequencia), 2)
+
+# Frequência acumulada (%)
+df_freq$Frequencia_Acumulada <- round(cumsum(df_freq$Frequencia_Relativa), 2)
+
+# Mostrar tabela
+kable(df_freq, caption = "Tabela de Frequências da variável Cut")
+
+```
+
+```{r plot color, echo=FALSE}
+
+ggplot(df, aes(x = color)) +
+  geom_bar(fill = "steelblue", color = "black") +
+  labs(
+    x = "Qualidade do Corte",
+    y = "Frequência"
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+
+```
+
+```{r color orice boxplot, echo=FALSE}
+ggplot(df, aes(x = color, y = price)) +
+  geom_boxplot(fill = "steelblue", color = "black") +
+  labs(x = "Qualidade do Corte", y = "Peso em Quilates") +
+  theme_classic()
+```
+
+```{r aonv, echo=FALSE}
+anova_result <- aov(price ~ color, data = df)
+resumo <- summary(anova_result)[[1]]  # pega a tabela de ANOVA
+resumo_df <- as.data.frame(resumo)    # transforma em data.frame
+kable(resumo_df, caption = "Resultado da análise de variância entre os tipos de corte")
+```
+
+```{r color tukey,echo=FALSE}
+anova_result <- aov(price ~ color, data = df)
+tukey <- TukeyHSD(anova_result)
+
+tukey_df <- as.data.frame(tukey$color)
+tukey_df$comparison <- rownames(tukey_df)
+
+ggplot(tukey_df, aes(x = comparison, y = diff)) +
+  geom_point() +
+  geom_errorbar(aes(ymin = lwr, ymax = upr), width = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(title = "Tukey HSD - Comparações múltiplas",
+       x = "Comparação",
+       y = "Diferença de médias") +
+  theme_minimal()
+```
+
+-   E – D → O intervalo cruza zero → sem diferença significativa entre D e E.
+
+-   F – D, F – E → Intervalos positivos → F é mais caro que D e E.
+
+-   G – D, G – E, G – F → Intervalos positivos → G é mais caro que D, E e F.
+
+-   H – D, H – E, H – F, H – G → Intervalos positivos → H é mais caro que todos os anteriores.
+
+-   I – D, I – E, I – F, I – G, I – H → Também positivos → I é mais caro.
+
+-   J – D, J – E, J – F, J – G, J – H, J – I → Intervalos positivos → J é o mais caro de todos (diferenças de média grandes, IC longe de zero).
+
+A escala de cor do diamante (D melhor, J pior) não segue a lógica de preço esperada pelo mercado.
+
+Pelo gráfico, quanto pior a cor (mais amarelado, J), maior o preço médio no dataset.
+
+Isso provavelmente se deve a uma associação com outras variáveis, diamantes de cor pior no dataset tendem a ter maior quilate.
+
+```{r cortea2, echo=FALSE}
+df <- diamonds
+resumo <- df %>%
+  group_by(color) %>%
+  summarise(
+    media = mean(price, na.rm = TRUE),
+    minimo = min(price, na.rm = TRUE),
+    maximo = max(price, na.rm = TRUE)
+  )
+
+# Criando o gráfico
+g1 <- ggplot(resumo, aes(x = color, y = media)) +
+  geom_point(color = "black", size = 3) +               # ponto da média
+  geom_errorbar(aes(ymin = minimo, ymax = maximo),    # barra do mínimo ao máximo
+                width = 0.2, color = "red") +
+  labs(
+    title = "Com outliers",
+    x = "Cor",
+    y = NULL
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 5),
+        plot.background = element_rect(fill = "white"),
+        panel.grid = element_blank(),
+        axis.text.y = element_blank(),    # remove os números
+    axis.ticks.y = element_blank())
+
+df_sem_outliers <- df %>%
+  group_by(color) %>%                      # agrupa por categoria
+  filter(price >= quantile(price, 0.25) - 1.5*IQR(price) & 
+         price <= quantile(price, 0.75) + 1.5*IQR(price)) %>%  # remove outliers
+  ungroup() 
+
+
+resumo <- df_sem_outliers %>%
+  group_by(color) %>%
+  summarise(
+    media = mean(price, na.rm = TRUE),
+    minimo = min(price, na.rm = TRUE),
+    maximo = max(price, na.rm = TRUE)
+  )
+
+# Criando o gráfico
+g2 <- ggplot(resumo, aes(x = color, y = media)) +
+  geom_point(color = "black", size = 3) +               
+  geom_errorbar(aes(ymin = minimo, ymax = maximo),    # barra do mínimo ao máximo
+                width = 0.2, color = "red") +
+  labs(
+    title = "Sem outliers",
+    x = "Cor",
+    y = NULL
+  ) +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 5),
+        plot.background = element_rect(fill = "white"),
+        panel.grid = element_blank(),
+        axis.text.y = element_blank(),    # remove os números
+    axis.ticks.y = element_blank())
+
+
+
+
+(g1| g2) +
+  plot_annotation(
+    title = "Média,Mínimo e Máximo do preço por cor com e sem outliers"
+  ) &
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 5),
+    panel.grid = element_blank()
+  )
+```
+
+#### Variável Clarity
+
+-   I1 → Included (inclusões visíveis a olho nu).
+
+-   SI2 → Slightly Included 2 (inclusões pequenas, visíveis sob lupa de 10x, às vezes a olho nu).
+
+-   SI1 → Slightly Included 1 (inclusões pequenas, geralmente visíveis apenas sob lupa de 10x).
+
+-   VS2 → Very Slightly Included 2 (inclusões muito pequenas, difíceis de ver sob lupa de 10x).
+
+-   VS1 → Very Slightly Included 1 (inclusões ainda menores, muito difíceis de detectar).
+
+-   VVS2 → Very Very Slightly Included 2 (inclusões microscópicas, extremamente difíceis de identificar mesmo com lupa).
+
+-   VVS1 → Very Very Slightly Included 1 (inclusões ainda mais sutis, praticamente invisíveis).
+
+-   IF → Internally Flawless (sem inclusões internas, apenas imperfeições externas mínimas).
+
+```{r clarity5, echo=FALSE}
+
+freq_abs <- table(df$clarity)
+
+# Criar data frame
+df_freq <- as.data.frame(freq_abs)
+colnames(df_freq) <- c("Corte", "Frequencia")
+
+# Frequência relativa (%)
+df_freq$Frequencia_Relativa <- round(100 * df_freq$Frequencia / sum(df_freq$Frequencia), 2)
+
+# Frequência acumulada (%)
+df_freq$Frequencia_Acumulada <- round(cumsum(df_freq$Frequencia_Relativa), 2)
+
+# Mostrar tabela
+kable(df_freq,booktabs = TRUE, caption = "Tabela de Frequências da variável Cut") %>%
+  kable_styling(latex_options = "hold_position")
+```
+
+```{r clarity geom plot, echo=FALSE}
+
+ggplot(df, aes(x = clarity)) +
+  geom_bar(fill = "steelblue", color = "black") +
+  labs(
+    x = "Qualidade do Corte",
+    y = "Frequência"
+  ) +
+  theme_classic() +
+  theme(
+    axis.title = element_text(face = "bold")
+  )
+```
+
+```{r clirity boxplot, echo=FALSE}
+
+ggplot(df, aes(x = clarity, y = price)) +
+  geom_boxplot(fill = "steelblue", color = "black") +
+  labs(x = "Qualidade do Corte", y = "Peso em Quilates") +
+  theme_classic()
+```
+
+```{r anova claarity, echo=FALSE}
+anova_result <- aov(price ~ clarity, data = df)
+resumo <- summary(anova_result)[[1]]  # pega a tabela de ANOVA
+resumo_df <- as.data.frame(resumo)    # transforma em data.frame
+kable(resumo_df, caption = "Resultado da análise de variância entre os tipos de corte")
+```
+
+```{r clarity tuckey}
+anova_result <- aov(price ~ color, data = df)
+tukey <- TukeyHSD(anova_result)
+
+tukey_df <- as.data.frame(tukey$color)
+tukey_df$comparison <- rownames(tukey_df)
+
+ggplot(tukey_df, aes(x = comparison, y = diff)) +
+  geom_point() +
+  geom_errorbar(aes(ymin = lwr, ymax = upr), width = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(title = "Tukey HSD - Comparações múltiplas",
+       x = "Comparação",
+       y = "Diferença de médias") +
+  theme_minimal()
+```
+
+# Modelagem Estatística
+
+O objetivo desta fase do estudo é desenvolver um modelo capaz de explicar a variável resposta (preço) a partir de um conjunto de variáveis explicativas do dataset. A abordagem adotada inclui a seleção de variáveis, a validação dos pressupostos do modelo, a medição de sua qualidade e, por fim, a utilização do modelo para estimar o valor de diamantes hipotéticos
+
+### Seleção de variáveis
+
+#### Critério Stepwise
+
+Para a construção inicial do modelo de regressão linear, foi utilizado o critério Stepwise para selecionar as variáveis mais relevantes. O primeiro modelo foi ajustado para prever o
+
+price diretamente, utilizando como preditores as variáveis carat, cut, color, clarity, depth, table, x,y,z,volume e razão entre área e volume
+
+```{r 2 , echo=FALSE}
+# Modelo com todas as variáveis preditoras para mpg
+modelo_completo <- lm(price ~ ., data = df)
+
+# O ponto (.) em "mpg ~ ." significa "use todas as outras colunas como preditores".
+
+```
+
+```{r 3 , echo=FALSE}
+# Aplicar a seleção de variáveis "backward" (para trás)
+melhor_modelo_step <- step(modelo_completo, direction = "both")
+
+
+
+```
+
+O critério de Stepwise optou pela remoção da variável y
+
+```{r 4, echo=FALSE}
+
+sm <- summary(melhor_modelo_step)
+
+cat("Residual standard error:", sm$sigma, "on", sm$df[2], "degrees of freedom\n")
+cat("Multiple R-squared:", sm$r.squared, ", Adjusted R-squared:", sm$adj.r.squared, "\n")
+cat("F-statistic:", sm$fstatistic[1], "on", sm$fstatistic[2], "and", sm$fstatistic[3], 
+    "DF, p-value:", signif(pf(sm$fstatistic[1], sm$fstatistic[2], sm$fstatistic[3], lower.tail=FALSE), 3), "\n")
+```
+
+### Avaliação do primeiro modelo
+
+A análise do resumo do modelo revela um R-quadrado ajustado de 0.9214, indicando que o modelo explica aproximadamente 92% da variabilidade no preço dos diamantes. O p-valor global do modelo, associado à estatística F, é extremamente baixo (\< 2.2e-16), o que confirma a significância estatística do modelo como um todo. Quase todas as variáveis, incluindo
+
+carat, cut, color e clarity, mostraram-se altamente significativas para prever o preço. Apesar das boas métricas de validação, possuímos diversas variáveis correlacionadas (peso,volume,medidas x y z e razão entre área e volume), por isso iremos identificar ***multicolinearidade*** entre as variáveis
+
+```{r vif, echo=FALSE}
+vif(melhor_modelo_step)
+```
+
+Com isso vemos que as variáveis citadas acima estão altamente correlacionadas, como consequência foram removidas as variaveis x,z e volume.
+
+### Avaliação do segundo modelo
+
+```{r 5 , echo=FALSE}
+modelo_semi_corrigido <- update(melhor_modelo_step, price ~ . - x - z - volume)
+sm <- summary(modelo_semi_corrigido)
+
+cat("Residual standard error:", sm$sigma, "on", sm$df[2], "degrees of freedom\n")
+cat("Multiple R-squared:", sm$r.squared, ", Adjusted R-squared:", sm$adj.r.squared, "\n")
+cat("F-statistic:", sm$fstatistic[1], "on", sm$fstatistic[2], "and", sm$fstatistic[3], 
+    "DF, p-value:", signif(pf(sm$fstatistic[1], sm$fstatistic[2], sm$fstatistic[3], lower.tail=FALSE), 3), "\n")
+
+```
+
+```{r}
+vif(modelo_semi_corrigido )
+```
+
+Com isso resolvemos o problema da multicolinearidade dado que valores abaixo de 10 são aceitaveis e para um modelo de precificação, aceitável. Apesar do alto poder explicativo, a qualidade de um modelo de regressão linear depende da validação de seus pressupostos.
+
+```{r 6 , echo=FALSE}
+library(lmtest)
+library(performance)
+library(see)
+
+
+# Configura a janela de plotagem para exibir 4 gráficos (2x2)
+par(mfrow = c(2, 2))
+
+# Gera os quatro gráficos de diagnóstico principais
+# SUBSTITUA 'seu_modelo_final' PELO NOME DO SEU MODELO AQUI
+plot(modelo_semi_corrigido)
+
+# Retorna a configuração da janela de plotagem para o padrão (1x1)
+par(mfrow = c(1, 1))
+
+# O que observar:
+# 1. Gráfico 'Residuals vs Fitted':
+#    - BOM: Nuvem de pontos aleatória em torno da linha horizontal em y=0.
+#    - RUIM: Padrão de curva (problema de linearidade) ou de funil (heterocedasticidade).
+# 2. Gráfico 'Normal Q-Q':
+#    - BOM: Pontos seguem de perto a linha diagonal tracejada.
+#    - RUIM: Pontos se desviam da linha, principalmente nas caudas.
+
+
+# --- 3. Testes Estatísticos Formais ---
+# Fornecem uma confirmação numérica para a análise visual.
+
+# 3.1 Teste de Homocedasticidade (Variância Constante dos Erros)
+# Teste de Breusch-Pagan
+# H0 (Hipótese Nula): O modelo é homocedástico (a variância é constante).
+
+resultado_bptest <- bptest(modelo_semi_corrigido) # SUBSTITUA AQUI
+print(resultado_bptest)
+# INTERPRETAÇÃO: Se o p-valor for MAIOR que 0.05, o pressuposto foi atendido.
+
+
+# 3.2 Teste de Normalidade dos Resíduos
+# Teste de Shapiro-Wilk
+# H0 (Hipótese Nula): Os resíduos seguem uma distribuição normal.
+
+residuos_modelo <- residuals(modelo_semi_corrigido) # SUBSTITUA AQUI
+
+# Atenção: O teste de Shapiro-Wilk só funciona para amostras com até 5000 observações.
+# Para amostras maiores (como a sua), ele não rodará e, mesmo que rodasse, seria
+# excessivamente sensível. Nesses casos, a análise visual do gráfico Q-Q é mais confiável.
+
+
+
+# --- 4. Verificação Automatizada (Abordagem Moderna e Recomendada) ---
+
+# O pacote 'performance' oferece uma função que roda várias verificações
+# e gera um relatório visual completo de uma só vez, facilitando a interpretação.
+
+check_model(modelo_semi_corrigido, panel = FALSE) # SUBSTITUA AQUI
+
+
+
+
+
+```
+
+-   Linearidade e Homocedasticidade (Gráfico: Residuals vs Fitted): Este gráfico exibe um padrão de cone ou funil claro, onde a dispersão dos resíduos aumenta à medida que os valores previstos aumentam. A linha vermelha não é reta e horizontal, indicando que a variância dos erros não é constante. Isso é uma forte evidência de
+
+-   heterocedasticidade, violando um pressuposto fundamental da regressão linear. O
+
+-   Teste de Breusch-Pagan confirma essa observação, com um p-valor muito baixo (\< 2.2e-16), rejeitando a hipótese de que a variância é constante.
+
+-   Normalidade dos Resíduos (Gráfico: Q-Q Residuals): O gráfico de quantis teóricos mostra que os resíduos se desviam significativamente da linha diagonal, especialmente nas caudas. Isso indica que os resíduos
+
+não seguem uma distribuição normal, outra violação dos pressupostos do modelo.
+
+-   Observações Influentes (Gráfico: Residuals vs Leverage): O gráfico de alavancagem revela a presença de várias observações que podem ter uma influência indevida sobre os resultados do modelo, como indicado pelas linhas de distância de Cook.
+
+Devido à violação dos pressupostos de homocedasticidade e normalidade dos resíduos, foi necessário corrigir o modelo, sendo uma abordagem comum a transformação da variável resposta.
+
+### Validação do terceiro modelo Para estabilizar a variância e aproximar os resíduos da normalidade, um segundo modelo foi ajustado utilizando o logaritmo do preço (log(price)) como variável resposta.
+
+```{r}
+modelo_corrigido <- update(melhor_modelo_step, log(price) ~ . - x - z - volume)
+sm <- summary(modelo_corrigido)
+
+cat("Residual standard error:", sm$sigma, "on", sm$df[2], "degrees of freedom\n")
+cat("Multiple R-squared:", sm$r.squared, ", Adjusted R-squared:", sm$adj.r.squared, "\n")
+cat("F-statistic:", sm$fstatistic[1], "on", sm$fstatistic[2], "and", sm$fstatistic[3], 
+    "DF, p-value:", signif(pf(sm$fstatistic[1], sm$fstatistic[2], sm$fstatistic[3], lower.tail=FALSE), 3), "\n")
+```
+
+O R-Quadrado ajustado do modelo foi de 0.9759, superior ao primeiro modelo inicial
+
+```{r}
+library(lmtest)
+library(performance)
+library(see)
+
+
+# Configura a janela de plotagem para exibir 4 gráficos (2x2)
+par(mfrow = c(2, 2))
+
+# Gera os quatro gráficos de diagnóstico principais
+# SUBSTITUA 'seu_modelo_final' PELO NOME DO SEU MODELO AQUI
+plot(modelo_corrigido)
+
+# Retorna a configuração da janela de plotagem para o padrão (1x1)
+par(mfrow = c(1, 1))
+
+# O que observar:
+# 1. Gráfico 'Residuals vs Fitted':
+#    - BOM: Nuvem de pontos aleatória em torno da linha horizontal em y=0.
+#    - RUIM: Padrão de curva (problema de linearidade) ou de funil (heterocedasticidade).
+# 2. Gráfico 'Normal Q-Q':
+#    - BOM: Pontos seguem de perto a linha diagonal tracejada.
+#    - RUIM: Pontos se desviam da linha, principalmente nas caudas.
+
+
+# --- 3. Testes Estatísticos Formais ---
+# Fornecem uma confirmação numérica para a análise visual.
+
+# 3.1 Teste de Homocedasticidade (Variância Constante dos Erros)
+# Teste de Breusch-Pagan
+# H0 (Hipótese Nula): O modelo é homocedástico (a variância é constante).
+
+resultado_bptest <- bptest(modelo_corrigido) # SUBSTITUA AQUI
+print(resultado_bptest)
+# INTERPRETAÇÃO: Se o p-valor for MAIOR que 0.05, o pressuposto foi atendido.
+
+
+# 3.2 Teste de Normalidade dos Resíduos
+# Teste de Shapiro-Wilk
+# H0 (Hipótese Nula): Os resíduos seguem uma distribuição normal.
+
+residuos_modelo <- residuals(modelo_corrigido) # SUBSTITUA AQUI
+
+# Atenção: O teste de Shapiro-Wilk só funciona para amostras com até 5000 observações.
+# Para amostras maiores (como a sua), ele não rodará e, mesmo que rodasse, seria
+# excessivamente sensível. Nesses casos, a análise visual do gráfico Q-Q é mais confiável.
+
+
+
+# --- 4. Verificação Automatizada (Abordagem Moderna e Recomendada) ---
+
+# O pacote 'performance' oferece uma função que roda várias verificações
+# e gera um relatório visual completo de uma só vez, facilitando a interpretação.
+
+check_model(modelo_corrigido)
+```
+
+Com isso todos os pressupostos de uma regressão linear foram atendidos
+
+#### Predição de diamantes hipotéticos
+
+```{r 7 , echo=FALSE}
+# --- 1. Carregando o pacote dplyr para facilitar ---
+# install.packages("dplyr")
+library(dplyr)
+
+# --- 2. Criando o data frame base ---
+# Primeiro, criamos um data frame com as características conhecidas e
+# adicionamos valores hipotéticos para as dimensões x e y, que são
+# necessárias para calcular a sua variável de razão.
+
+novos_diamantes_base <- data.frame(
+  carat = c(1.10, 2.05, 0.75),
+  cut = c("Ideal", "Good", "Premium"),
+  color = c("E", "J", "D"),
+  clarity = c("VS1", "SI2", "VVS1"),
+  depth = c(62.0, 63.8, 61.5),
+  table = c(58, 60, 57),
+  # Valores hipotéticos para as dimensões em mm
+  x = c(6.6, 8.2, 5.8),
+  y = c(6.6, 8.1, 5.8)
+)
+
+# --- 3. Calculando 'razao_area_volume' ---
+# Agora, usamos o data frame base para calcular as variáveis derivadas.
+# SUBSTITUA ESTAS FÓRMULAS SE AS SUAS FOREM DIFERENTES!
+
+novos_diamantes_final <- novos_diamantes_base %>%
+  mutate(
+    # FÓRMULA HIPOTÉTICA 1: Calculando z a partir da profundidade
+    z = depth * ((x + y) / 2) / 100,
+    
+    # FÓRMULA HIPOTÉTICA 2: Calculando o volume
+    volume = x * y * z,
+    
+    # FÓRMULA HIPOTÉTICA 3: Calculando a sua variável de razão
+    razao_area_volume = (x * y) / volume
+  ) %>%
+  # Ao final, selecionamos APENAS as colunas que o seu modelo usa
+  select(carat, cut, color, clarity, depth, table, razao_area_volume)
+
+# --- 4. Usando o modelo para fazer as previsões ---
+
+# Agora usamos o data frame final, que contém exatamente o que o modelo espera.
+# SUBSTITUA 'modelo_log' PELO NOME DO SEU MODELO AQUI
+previsao_log <- predict(modelo_corrigido, newdata = novos_diamantes_final)
+
+
+# --- 5. Convertendo para a escala de preço real ---
+
+previsao_em_preco_real <- exp(previsao_log)
+
+
+# --- 6. Exibindo os resultados finais ---
+
+resultados_finais <- cbind(novos_diamantes_final, preco_previsto = previsao_em_preco_real)
+
+knitr::kable(
+  resultados_finais,
+  caption = "Previsoes do Modelo Linear para 3 Diamantes Hipoteticos"
+)
+```
+
+
+#### Validação e Performance Preditica
+
+```{r 8 , echo=FALSE}
+# --- ROTEIRO PARA AVALIAÇÃO DE PERFORMANCE DO MODELO ---
+
+# --- 1. Preparação dos Dados ---
+
+# Carregando os pacotes necessários
+# install.packages("ggplot2") # Contém o dataset diamonds
+# install.packages("caTools") # Para dividir os dados em treino/teste
+# install.packages("dplyr")   # Para manipulação de dados
+
+library(ggplot2)
+library(caTools)
+library(dplyr)
+
+# Carregando o dataset
+data("diamonds")
+
+# Criando a sua variável 'razao_area_volume' no dataset completo
+# ATENÇÃO: SUBSTITUA PELA SUA FÓRMULA REAL SE FOR DIFERENTE!
+diamonds_com_razao <- diamonds %>%
+  # Alguns diamantes têm volume 0 (x, y ou z = 0), o que causa divisão por zero.
+  # Vamos removê-los para evitar erros.
+  filter(x > 0, y > 0, z > 0) %>%
+  mutate(
+    volume = x * y * z,
+    razao_area_volume = (x * y) / volume
+  )
+
+
+# --- 2. Divisão em Dados de Treino e Teste ---
+
+# Definindo uma "semente" para que a divisão aleatória seja sempre a mesma
+set.seed(123) 
+
+# Criando a divisão (70% para treino, 30% para teste)
+sample <- sample.split(diamonds_com_razao$price, SplitRatio = 0.7)
+dados_treino <- subset(diamonds_com_razao, sample == TRUE)
+dados_teste  <- subset(diamonds_com_razao, sample == FALSE)
+
+print(paste("Tamanho do conjunto de treino:", nrow(dados_treino)))
+print(paste("Tamanho do conjunto de teste:", nrow(dados_teste)))
+
+
+# --- 3. Treinando o Modelo (APENAS com dados de treino) ---
+
+modelo_final_treino <- lm(log(price) ~ carat + cut + color + clarity + depth + table + razao_area_volume, 
+                          data = dados_treino)
+
+
+# --- 4. Fazendo Previsões (APENAS nos dados de teste) ---
+
+# Prever os preços (na escala log) para o conjunto de teste
+previsoes_log <- predict(modelo_final_treino, newdata = dados_teste)
+
+# Converter as previsões de volta para a escala de preço real
+previsoes_reais <- exp(previsoes_log)
+
+
+# --- 5. Avaliando as Métricas de Performance ---
+
+# Juntando os valores reais e previstos em um data frame
+resultados_teste <- data.frame(
+  preco_real = dados_teste$price,
+  preco_previsto = previsoes_reais
+)
+
+# Calculando o Erro Quadrático Médio (RMSE - Root Mean Squared Error)
+# Esta métrica nos diz, em média, qual o erro da previsão na unidade original (preço).
+rmse <- sqrt(mean((resultados_teste$preco_real - resultados_teste$preco_previsto)^2))
+
+# Calculando o R-quadrado no conjunto de teste
+# Mede o quão bem o modelo generaliza para novos dados.
+correlacao <- cor(resultados_teste$preco_real, resultados_teste$preco_previsto)
+r_quadrado_teste <- correlacao^2
+
+print("--- Métricas de Performance no Conjunto de Teste ---")
+print(paste("RMSE (Erro Médio da Previsão):", round(rmse, 2)))
+print(paste("R-Quadrado (no teste):", round(r_quadrado_teste, 4)))
+
+
+# --- 6. Visualizando os Resultados ---
+
+# Um gráfico de dispersão do real vs. previsto é uma ótima forma de avaliar.
+# Se o modelo for perfeito, todos os pontos estarão na linha diagonal.
+ggplot(resultados_teste, aes(x = preco_real, y = preco_previsto)) +
+  geom_point(alpha = 0.5) +
+  geom_abline(color = "red", linetype = "dashed", size = 1) +
+  labs(title = "Preco Real vs. Preco Previsto (Dados de Teste)",
+       x = "Preco Real",
+       y = "Preco Previsto") +
+  theme_minimal()
+
+```
+
+Para avaliar a capacidade de generalização do modelo, o dataset foi dividido em conjuntos de treino e teste. O modelo linear foi avaliado no conjunto de teste, alcançando as seguintes métricas:
+
+RMSE (Erro Médio da Previsão): 1012.87.
+
+R-Quadrado (no teste): 0.9265.
+
+O gráfico "Preço Real vs. Preço Previsto" ilustra o desempenho do modelo nos dados de teste. Observa-se uma forte correlação linear entre os valores reais e os previstos, mas também uma tendência do modelo em subestimar os preços de diamantes mais caros (os pontos no canto superior direito estão, em sua maioria, acima da linha de tendência)
+
+### Comparação com o Modelo XGBoost
+
+Um modelo mais avançado, o XGBoost, também foi treinado para fins de comparação.
+
+```{r 9 , echo=TRUE}
+# Pacotes necessários
+# install.packages("ranger") # Uma implementação rápida de Random Forest
+# install.packages("xgboost") # O pacote para Gradient Boosting
+
+library(ranger)
+library(xgboost)
+library(ggplot2)
+library(caTools)
+library(dplyr)
+
+# Usando os mesmos dados de treino e teste da etapa anterior
+# (Caso precise recriar)
+data("diamonds")
+diamonds_com_razao <- diamonds %>%
+  filter(x > 0, y > 0, z > 0) %>%
+  mutate(
+    volume = x * y * z,
+    razao_area_volume = (x * y) / volume
+  )
+set.seed(123)
+sample <- sample.split(diamonds_com_razao$price, SplitRatio = 0.7)
+dados_treino <- subset(diamonds_com_razao, sample == TRUE)
+dados_teste  <- subset(diamonds_com_razao, sample == FALSE)
+```
+
+```{r 10 , echo=FALSE}
+
+
+# 1. Preparar os dados: XGBoost precisa de uma matriz numérica para os preditores
+#    e um vetor separado para a variável resposta.
+
+# Criando as matrizes de treino (CORRIGIDO: 'price' NÃO é removido no select)
+matriz_treino <- model.matrix(log(price) ~ . - 1, data = select(dados_treino, -c(x, y, z, volume)))
+resposta_treino <- log(dados_treino$price)
+
+# Criando as matrizes de teste (CORRIGIDO: 'price' NÃO é removido no select)
+matriz_teste <- model.matrix(log(price) ~ . - 1, data = select(dados_teste, -c(x, y, z, volume)))
+resposta_teste_real <- dados_teste$price # Guardamos o preço real para comparar
+
+# 2. Treinar o modelo
+modelo_xgb <- xgboost(
+  data = matriz_treino,
+  label = resposta_treino,
+  nrounds = 250,
+  objective = "reg:squarederror",
+  early_stopping_rounds = 10,
+  verbose = 0
+)
+
+# 3. Fazer previsões no conjunto de teste
+previsoes_log_xgb <- predict(modelo_xgb, newdata = matriz_teste)
+previsoes_reais_xgb <- exp(previsoes_log_xgb)
+
+# 4. Avaliar a performance
+rmse_xgb <- sqrt(mean((resposta_teste_real - previsoes_reais_xgb)^2))
+r_quadrado_teste_xgb <- cor(resposta_teste_real, previsoes_reais_xgb)^2
+
+print("--- Performance do XGBoost no Teste ---")
+print(paste("RMSE:", round(rmse_xgb, 2)))
+print(paste("R-Quadrado:", round(r_quadrado_teste_xgb, 4)))
+```
+
+A performance deste modelo no conjunto de teste foi notavelmente superior:
+
+RMSE: 494.34.
+
+R-Quadrado: 0.9811.
+
+O RMSE do XGBoost é menos da metade do RMSE do modelo linear, e seu R-quadrado é significativamente maior, indicando um poder preditivo muito superior.
+
+```{r 11 , echo=FALSE}
+# --- 1. Pacotes e Recriação dos Novos Diamantes ---
+library(dplyr)
+library(ranger)
+library(xgboost)
+
+# Buscando os níveis dos fatores diretamente dos dados de treino
+niveis_cut <- levels(dados_treino$cut)
+niveis_color <- levels(dados_treino$color)
+niveis_clarity <- levels(dados_treino$clarity)
+
+# Criando o dataframe base com os levels corretos
+novos_diamantes_base <- data.frame(
+  carat = c(1.10, 2.05, 0.75),
+  cut = factor(c("Ideal", "Good", "Premium"), levels = niveis_cut),
+  color = factor(c("E", "J", "D"), levels = niveis_color),
+  clarity = factor(c("VS1", "SI2", "VVS1"), levels = niveis_clarity),
+  depth = c(62.0, 63.8, 61.5),
+  table = c(58, 60, 57),
+  x = c(6.6, 8.2, 5.8),
+  y = c(6.6, 8.1, 5.8)
+)
+
+# Calculando a 'razao_area_volume'
+novos_diamantes_final <- novos_diamantes_base %>%
+  mutate(
+    z = depth * ((x + y) / 2) / 100,
+    volume = x * y * z,
+    razao_area_volume = (x * y) / volume
+  ) %>%
+  select(carat, cut, color, clarity, depth, table, razao_area_volume)
+
+
+previsao_regressao <- exp(predict(modelo_corrigido, newdata = novos_diamantes_final))
+
+# --- 4. Previsão com o Modelo XGBoost (MÉTODO ROBUSTO E CORRIGIDO) ---
+
+# 4.1 PREPARAÇÃO INICIAL: Criamos a matriz a partir dos novos dados, como antes.
+# Esta matriz pode ter colunas faltando ou em ordem diferente.
+matriz_novos_diamantes_inicial <- model.matrix(~ . - 1, data = novos_diamantes_final)
+
+# 4.2 ALINHAMENTO DA ESTRUTURA: Forçamos a nova matriz a ser idêntica à de treino.
+
+# Pega os nomes das colunas exatamente como o modelo XGBoost aprendeu
+nomes_features_modelo <- modelo_xgb$feature_names
+
+# Cria uma nova matriz vazia com a estrutura correta (colunas certas, ordem certa)
+# Preenchida com zeros.
+matriz_novos_diamantes_corrigida <- matrix(0, 
+                                          nrow = nrow(novos_diamantes_final), 
+                                          ncol = length(nomes_features_modelo),
+                                          dimnames = list(NULL, nomes_features_modelo))
+
+# Pega os nomes das colunas que foram realmente criadas para os novos dados
+nomes_comuns <- intersect(colnames(matriz_novos_diamantes_inicial), nomes_features_modelo)
+
+# Preenche a matriz correta com os valores da matriz inicial, onde os nomes coincidem
+matriz_novos_diamantes_corrigida[, nomes_comuns] <- matriz_novos_diamantes_inicial[, nomes_comuns]
+
+
+# 4.3 PREVISÃO: Agora usamos a matriz perfeitamente alinhada
+# Esta previsão não tem como falhar por nomes diferentes.
+previsao_xgb <- exp(predict(modelo_xgb, newdata = matriz_novos_diamantes_corrigida))
+
+
+# --- 5. Unindo tudo na Tabela Comparativa (sem alterações aqui) ---
+tabela_comparativa <- novos_diamantes_final %>%
+  mutate(
+    preco_Regressao_Linear = round(previsao_regressao, 2),
+    preco_XGBoost = round(previsao_xgb, 2)
+  )
+
+
+knitr::kable(
+  tabela_comparativa,
+  caption = "Tabela Comparativa de Precos Previstos pelos Tres Modelos",
+  col.names = c("Quilate", "Corte", "Cor", "Pureza", "Prof", "Tabela", "Razao Vol", "Preco Linear", "Preco XGBoost") 
+)
+```
+
+O RMSE do XGBoost é menos da metade do RMSE do modelo linear, e seu R-quadrado é significativamente maior, indicando um poder preditivo muito superior.
+
+### Previsão e Comparação Final
+
+Uma tabela comparativa foi gerada para prever o preço de três diamantes hipotéticos usando tanto o modelo linear quanto o XGBoost. Os resultados mostram diferenças notáveis nas previsões. Por exemplo, para um diamante de 2.05 quilates, o modelo linear previu um preço de 19,441.48, enquanto o XGBoost previu 15,953.98. Essa divergência, somada às métricas de performance superiores, sugere que o modelo XGBoost é mais robusto e preciso para a tarefa de previsão de preços de diamantes neste dataset.
